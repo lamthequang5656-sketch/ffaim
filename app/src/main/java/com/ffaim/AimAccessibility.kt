@@ -6,8 +6,13 @@ import android.view.accessibility.AccessibilityEvent
 
 class AimAccessibility : AccessibilityService() {
     companion object { @Volatile var instance: AimAccessibility? = null }
+    @Volatile var currentPkg: String = ""
     override fun onServiceConnected() { instance = this }
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.let { currentPkg = it.toString() }
+        }
+    }
     override fun onInterrupt() {}
     override fun onDestroy() { instance = null; super.onDestroy() }
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
