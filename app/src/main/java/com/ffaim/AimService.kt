@@ -1,6 +1,5 @@
 package com.ffaim
 import android.app.*
-import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -23,20 +22,17 @@ class AimService : Service() {
     private var lastFire = 0L
     companion object {
         var ESP_ON = true
-        var AIM_ON = false
-        var FIRE_ON = true
+        var AIM_ON = true
+        var FIRE_ON = false
         var NECK = 8
         var GAIN = 0.9f
         var TICK = 60L
         var SWIPE = 40L
         var MAXDRAG = 200f
-        // ==== toa do nut BAN, ti le theo man hinh (0..1) ====
-        // chinh cho khop layout FF cua m:
-        // vd nut ban o goc phai duoi -> 0.86 / 0.72
         const val FIRE_X = 0.86f
         const val FIRE_Y = 0.72f
-        const val FIRE_CD = 220L   // nghi giua 2 phat
-        const val LOCK_DIST = 45f  // tam <= 45px thi coi nhu da khoa vao dich
+        const val FIRE_CD = 220L
+        const val LOCK_DIST = 45f
         const val FOV = 220
         const val MINRED = 10
         const val BOX_W = 60
@@ -45,9 +41,9 @@ class AimService : Service() {
     override fun onStartCommand(i: Intent?, f: Int, s: Int): Int {
         val prefs = getSharedPreferences("ffaim", MODE_PRIVATE)
         ESP_ON = prefs.getBoolean("esp", true)
-        AIM_ON = prefs.getBoolean("aim", false)
-        FIRE_ON = prefs.getBoolean("fire", true)
-        NECK = when (prefs.getInt("point", 1)) { 3 -> 8; 2 -> 45; else -> 16 }
+        AIM_ON = prefs.getBoolean("aim", true)
+        FIRE_ON = prefs.getBoolean("fire", false)
+        NECK = when (prefs.getInt("point", 3)) { 3 -> 8; 2 -> 45; else -> 16 }
         if (prefs.getInt("strength", 2) == 1) {
             GAIN = 0.35f; TICK = 100L; SWIPE = 80L; MAXDRAG = 100f
         } else {
@@ -72,16 +68,8 @@ class AimService : Service() {
         Thread { loop() }.start()
         return START_STICKY
     }
-    private fun inFF(): Boolean {
-        val pkg = AimAccessibility.instance?.currentPkg ?: ""
-        if (pkg.isNotEmpty()) return pkg.contains("freefire", true)
-        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
-        val top = am.runningAppProcesses?.maxByOrNull { it.importance }?.processName ?: ""
-        return top.contains("freefire", true)
-    }
     private fun loop() {
         while (running) {
-            if (!inFF()) { esp?.setBoxes(emptyList()); Thread.sleep(300); continue }
             val img = try { reader.acquireLatestImage() } catch (e: Exception) { null }
             if (img == null) { Thread.sleep(50); continue }
             val pl = img.planes[0]; val b = pl.buffer
@@ -111,7 +99,6 @@ class AimService : Service() {
                         lastSwipe = now
                     }
                 }
-                // ONESHOT: tam da khoa vao dich -> tap nut ban
                 if (FIRE_ON && dist <= LOCK_DIST && now - lastFire >= FIRE_CD) {
                     val a = AimAccessibility.instance
                     if (a != null) {
