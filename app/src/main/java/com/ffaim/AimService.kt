@@ -1,5 +1,6 @@
 package com.ffaim
 import android.app.*
+import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -20,19 +21,23 @@ class AimService : Service() {
     private var running = true
     private var lastSwipe = 0L
     companion object {
-        const val ESP_ON = true
-        const val AIM_ON = false
+        var ESP_ON = true
+        var AIM_ON = false
+        var NECK = 16
         const val FOV = 220
-        const val NECK = 14
-        const val MINRED = 6
-        const val TICK = 100L
-        const val SWIPE = 60L
-        const val MAXDRAG = 120f
-        const val GAIN = 0.55f
+        const val MINRED = 10
+        const val TICK = 70L
+        const val SWIPE = 50L
+        const val MAXDRAG = 150f
+        const val GAIN = 0.75f
         const val BOX_W = 60
         const val BOX_H = 140
     }
     override fun onStartCommand(i: Intent?, f: Int, s: Int): Int {
+        val prefs = getSharedPreferences("ffaim", MODE_PRIVATE)
+        ESP_ON = prefs.getBoolean("esp", true)
+        AIM_ON = prefs.getBoolean("aim", false)
+        NECK = when (prefs.getInt("point", 1)) { 3 -> 8; 2 -> 45; else -> 16 }
         val code = i?.getIntExtra("code",0) ?: return START_NOT_STICKY
         val data = i.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
         proj = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code, data)
@@ -52,8 +57,14 @@ class AimService : Service() {
         Thread { loop() }.start()
         return START_STICKY
     }
+    private fun inFF(): Boolean {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val top = am.runningAppProcesses?.maxByOrNull { it.importance }?.processName ?: ""
+        return top.contains("freefire", true)
+    }
     private fun loop() {
         while (running) {
+            if (!inFF()) { esp?.setBoxes(emptyList()); Thread.sleep(300); continue }
             val img = try { reader.acquireLatestImage() } catch (e: Exception) { null }
             if (img == null) { Thread.sleep(50); continue }
             val pl = img.planes[0]; val b = pl.buffer
@@ -71,7 +82,7 @@ class AimService : Service() {
                     if (d < bestD) { bestD = d; best = t }
                 }
                 val dx = best.x - cx; val dy = best.y + NECK - cy
-                if (hypot(dx,dy) > 15f && System.currentTimeMillis()-lastSwipe >= TICK) {
+                if (hypot(dx,dy) > 5f && System.currentTimeMillis()-lastSwipe >= TICK) {
                     val a = AimAccessibility.instance
                     if (a != null) {
                         var mx = dx*GAIN; var my = dy*GAIN
@@ -99,21 +110,29 @@ class AimService : Service() {
                 val r = b.get(idx).toInt() and 0xFF
                 val g = b.get(idx+1).toInt() and 0xFF
                 val bl = b.get(idx+2).toInt() and 0xFF
-                if (r>=190 && g<=90 && bl<=90) pts.add(Hit(x.toFloat(), y.toFloat()))
+                if (r>=200 && g>=10 && g<=70 && bl<=60) pts.add(Hit(x.toFloat(), y.toFloat()))
             }
         }
-        val out = ArrayList<Hit>()
         val used = BooleanArray(pts.size)
+        val out = ArrayList<Hit>()
         for (i in pts.indices) {
             if (used[i]) continue
-            var sx = 0f; var sy = 0f; var n = 0
+            val group = ArrayList<Int>()
             for (j in i until pts.size) {
                 if (used[j]) continue
-                if (hypot(pts[i].x-pts[j].x, pts[i].y-pts[j].y) < 30f) {
-                    used[j] = true; sx += pts[j].x; sy += pts[j].y; n++
-                }
+                if (hypot(pts[i].x-pts[j].x, pts[i].y-pts[j].y) < 30f) { used[j] = true; group.add(j) }
             }
-            if (n >= MINRED) out.add(Hit(sx/n, sy/n))
+            if (group.size >= MINRED) {
+                var minX=Float.MAX_VALUE; var maxX=0f; var minY=Float.MAX_VALUE; var maxY=0f
+                var sx=0f; var sy=0f
+                for (k in group) {
+                    val p = pts[k]; sx += p.x; sy += p.y
+                    if (p.x<minX) minX=p.x; if (p.x>maxX) maxX=p.x
+                    if (p.y<minY) minY=p.y; if (p.y>maxY) maxY=p.y
+                }
+                val bw = maxX-minX; val bh = maxY-minY
+                if (bw >= bh * 1.5f) out.add(Hit(sx/group.size, sy/group.size))
+            }
         }
         return out
     }
@@ -121,7 +140,7 @@ class AimService : Service() {
         val id = "ffaim"
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(id, "aim", NotificationManager.IMPORTANCE_LOW))
-        return Notification.Builder(this, id).setContentTitle("FFAim").setSmallIcon(android.R.drawable.ic_menu_compass).build()
+        return Notification.Builder(this, id).setContentTitle("FFAim dang chay").setSmallIcon(android.R.drawable.ic_menu_compass).build()
     }
     override fun onDestroy() { running = false; vd?.release(); proj.stop(); super.onDestroy() }
     override fun onBind(i: Intent?): IBinder? = null
