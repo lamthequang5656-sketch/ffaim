@@ -32,6 +32,10 @@ class MainActivity : AppCompatActivity() {
         root.addView(esp)
         val aim = CheckBox(this).apply { text = "AIM (tu keo vao dich)"; isChecked = prefs.getBoolean("aim", false) }
         root.addView(aim)
+        val fire = CheckBox(this).apply { text = "ONESHOT (tu ban khi tam vao dich)"; isChecked = prefs.getBoolean("fire", true) }
+        root.addView(fire)
+
+        root.addView(TextView(this).apply { text = "DIEM NHAM" })
         val rg = RadioGroup(this)
         val head = RadioButton(this).apply { text = "HEAD (headshot)"; id = 3 }
         val neck = RadioButton(this).apply { text = "NECK"; id = 1 }
@@ -39,13 +43,24 @@ class MainActivity : AppCompatActivity() {
         rg.addView(head); rg.addView(neck); rg.addView(body)
         when (prefs.getInt("point", 1)) { 3 -> head.isChecked = true; 2 -> body.isChecked = true; else -> neck.isChecked = true }
         root.addView(rg)
+
+        root.addView(TextView(this).apply { text = "KIEU AIM" })
+        val rgS = RadioGroup(this)
+        val soft = RadioButton(this).apply { text = "NHE TAM (mem, cham)"; id = 1 }
+        val hard = RadioButton(this).apply { text = "DIM TAM (nhanh, manh)"; id = 2 }
+        rgS.addView(soft); rgS.addView(hard)
+        if (prefs.getInt("strength", 2) == 1) soft.isChecked = true else hard.isChecked = true
+        root.addView(rgS)
+
         val btn = Button(this).apply {
             text = "START"
             setOnClickListener {
                 prefs.edit()
                     .putBoolean("esp", esp.isChecked)
                     .putBoolean("aim", aim.isChecked)
+                    .putBoolean("fire", fire.isChecked)
                     .putInt("point", when { head.isChecked -> 3; body.isChecked -> 2; else -> 1 })
+                    .putInt("strength", if (soft.isChecked) 1 else 2)
                     .apply()
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))

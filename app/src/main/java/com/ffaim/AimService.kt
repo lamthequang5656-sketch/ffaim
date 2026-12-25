@@ -20,16 +20,25 @@ class AimService : Service() {
     private var esp: EspView? = null
     private var running = true
     private var lastSwipe = 0L
+    private var lastFire = 0L
     companion object {
         var ESP_ON = true
         var AIM_ON = false
-        var NECK = 16
+        var FIRE_ON = true
+        var NECK = 8
+        var GAIN = 0.9f
+        var TICK = 60L
+        var SWIPE = 40L
+        var MAXDRAG = 200f
+        // ==== toa do nut BAN, ti le theo man hinh (0..1) ====
+        // chinh cho khop layout FF cua m:
+        // vd nut ban o goc phai duoi -> 0.86 / 0.72
+        const val FIRE_X = 0.86f
+        const val FIRE_Y = 0.72f
+        const val FIRE_CD = 220L   // nghi giua 2 phat
+        const val LOCK_DIST = 45f  // tam <= 45px thi coi nhu da khoa vao dich
         const val FOV = 220
         const val MINRED = 10
-        const val TICK = 70L
-        const val SWIPE = 50L
-        const val MAXDRAG = 150f
-        const val GAIN = 0.75f
         const val BOX_W = 60
         const val BOX_H = 140
     }
@@ -37,7 +46,13 @@ class AimService : Service() {
         val prefs = getSharedPreferences("ffaim", MODE_PRIVATE)
         ESP_ON = prefs.getBoolean("esp", true)
         AIM_ON = prefs.getBoolean("aim", false)
+        FIRE_ON = prefs.getBoolean("fire", true)
         NECK = when (prefs.getInt("point", 1)) { 3 -> 8; 2 -> 45; else -> 16 }
+        if (prefs.getInt("strength", 2) == 1) {
+            GAIN = 0.35f; TICK = 100L; SWIPE = 80L; MAXDRAG = 100f
+        } else {
+            GAIN = 0.9f; TICK = 60L; SWIPE = 40L; MAXDRAG = 200f
+        }
         val code = i?.getIntExtra("code",0) ?: return START_NOT_STICKY
         val data = i.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
         proj = (getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code, data)
@@ -58,6 +73,8 @@ class AimService : Service() {
         return START_STICKY
     }
     private fun inFF(): Boolean {
+        val pkg = AimAccessibility.instance?.currentPkg ?: ""
+        if (pkg.isNotEmpty()) return pkg.contains("freefire", true)
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val top = am.runningAppProcesses?.maxByOrNull { it.importance }?.processName ?: ""
         return top.contains("freefire", true)
@@ -82,14 +99,25 @@ class AimService : Service() {
                     if (d < bestD) { bestD = d; best = t }
                 }
                 val dx = best.x - cx; val dy = best.y + NECK - cy
-                if (hypot(dx,dy) > 5f && System.currentTimeMillis()-lastSwipe >= TICK) {
+                val now = System.currentTimeMillis()
+                val dist = hypot(dx, dy)
+                if (dist > 5f && now - lastSwipe >= TICK) {
                     val a = AimAccessibility.instance
                     if (a != null) {
                         var mx = dx*GAIN; var my = dy*GAIN
                         val l = hypot(mx,my)
                         if (l > MAXDRAG) { mx = mx/l*MAXDRAG; my = my/l*MAXDRAG }
                         a.swipe(cx, cy, cx+mx, cy+my, SWIPE)
-                        lastSwipe = System.currentTimeMillis()
+                        lastSwipe = now
+                    }
+                }
+                // ONESHOT: tam da khoa vao dich -> tap nut ban
+                if (FIRE_ON && dist <= LOCK_DIST && now - lastFire >= FIRE_CD) {
+                    val a = AimAccessibility.instance
+                    if (a != null) {
+                        val fx = w * FIRE_X; val fy = h * FIRE_Y
+                        a.swipe(fx, fy, fx + 2f, fy, 25L)
+                        lastFire = now
                     }
                 }
             }
