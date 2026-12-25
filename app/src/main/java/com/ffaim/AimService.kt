@@ -52,6 +52,39 @@ class AimService : Service() {
         Thread { loop() }.start()
         return START_STICKY
     }
+    private fun loop() {
+        while (running) {
+            val img = try { reader.acquireLatestImage() } catch (e: Exception) { null }
+            if (img == null) { Thread.sleep(50); continue }
+            val pl = img.planes[0]; val b = pl.buffer
+            val w = img.width; val h = img.height
+            val hits = findAll(b, pl.rowStride, w, h, pl.pixelStride)
+            img.close()
+            if (ESP_ON && esp != null) {
+                esp?.setBoxes(hits.map { EspView.Box(it.x - BOX_W/2f, it.y - BOX_H + 20f, BOX_W.toFloat(), BOX_H.toFloat()) })
+            }
+            if (AIM_ON && hits.isNotEmpty()) {
+                val cx = w/2f; val cy = h/2f
+                var best = hits[0]; var bestD = Float.MAX_VALUE
+                for (t in hits) {
+                    val d = hypot(t.x - cx, t.y - cy)
+                    if (d < bestD) { bestD = d; best = t }
+                }
+                val dx = best.x - cx; val dy = best.y + NECK - cy
+                if (hypot(dx,dy) > 15f && System.currentTimeMillis()-lastSwipe >= TICK) {
+                    val a = AimAccessibility.instance
+                    if (a != null) {
+                        var mx = dx*GAIN; var my = dy*GAIN
+                        val l = hypot(mx,my)
+                        if (l > MAXDRAG) { mx = mx/l*MAXDRAG; my = my/l*MAXDRAG }
+                        a.swipe(cx, cy, cx+mx, cy+my, SWIPE)
+                        lastSwipe = System.currentTimeMillis()
+                    }
+                }
+            }
+            Thread.sleep(TICK)
+        }
+    }
     data class Hit(val x: Float, val y: Float)
     private fun findAll(b: java.nio.ByteBuffer, st: Int, w: Int, h: Int, ps: Int): List<Hit> {
         val cx = w/2; val cy = h/2
@@ -93,36 +126,3 @@ class AimService : Service() {
     override fun onDestroy() { running = false; vd?.release(); proj.stop(); super.onDestroy() }
     override fun onBind(i: Intent?): IBinder? = null
 }
-    private fun loop() {
-        while (running) {
-            val img = try { reader.acquireLatestImage() } catch (e: Exception) { null }
-            if (img == null) { Thread.sleep(50); continue }
-            val pl = img.planes[0]; val b = pl.buffer
-            val w = img.width; val h = img.height
-            val hits = findAll(b, pl.rowStride, w, h, pl.pixelStride)
-            img.close()
-            if (ESP_ON && esp != null) {
-                esp?.setBoxes(hits.map { EspView.Box(it.x - BOX_W/2f, it.y - BOX_H + 20f, BOX_W.toFloat(), BOX_H.toFloat()) })
-            }
-            if (AIM_ON && hits.isNotEmpty()) {
-                val cx = w/2f; val cy = h/2f
-                var best = hits[0]; var bestD = Float.MAX_VALUE
-                for (t in hits) {
-                    val d = hypot(t.x - cx, t.y - cy)
-                    if (d < bestD) { bestD = d; best = t }
-                }
-                val dx = best.x - cx; val dy = best.y + NECK - cy
-                if (hypot(dx,dy) > 15f && System.currentTimeMillis()-lastSwipe >= TICK) {
-                    val a = AimAccessibility.instance
-                    if (a != null) {
-                        var mx = dx*GAIN; var my = dy*GAIN
-                        val l = hypot(mx,my)
-                        if (l > MAXDRAG) { mx = mx/l*MAXDRAG; my = my/l*MAXDRAG }
-                        a.swipe(cx, cy, cx+mx, cy+my, SWIPE)
-                        lastSwipe = System.currentTimeMillis()
-                    }
-                }
-            }
-            Thread.sleep(TICK)
-        }
-    }
